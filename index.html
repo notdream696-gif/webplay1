@@ -48,7 +48,7 @@ button.back{background:#26384b}
 .overlay{position:fixed;inset:0;z-index:30;background:#080d14f5;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;text-align:center}
 .overlay strong{font-size:clamp(40px,12vw,64px)}
 .overlay button{width:220px;padding:15px;border-radius:12px;border:1px solid #456987;background:#183653;color:white;font-size:19px}
-#hintBtn,#ownerBtn{position:fixed;z-index:35;top:12px;padding:11px 16px;border:1px solid #6aa9d8;border-radius:11px;background:#123653eF;color:#fff;font-weight:bold;font-size:15px;box-shadow:0 3px 14px #0008}
+#hintBtn,#ownerBtn,#ownerBtn2{position:fixed;z-index:35;top:12px;padding:11px 16px;border:1px solid #6aa9d8;border-radius:11px;background:#123653eF;color:#fff;font-weight:bold;font-size:15px;box-shadow:0 3px 14px #0008}
 #hintBtn{right:12px}
 #ownerBtn{left:12px;padding:11px 14px;border:1px solid #9a7bd1;border-radius:11px;background:#33265beF;color:#fff;font-weight:bold;font-size:14px;box-shadow:0 3px 14px #0008}
 #flipBtn,#chessExtrasBtn{position:fixed;z-index:35;top:12px;padding:10px 13px;border:1px solid #6aa9d8;border-radius:11px;background:#123653eF;color:#fff;font-weight:bold;font-size:14px}
@@ -85,6 +85,7 @@ button.back{background:#26384b}
 </head>
 <body>
 <button id="ownerBtn" type="button">تحت صيانه</button>
+<button id="ownerBtn2" type="button">تحت صيانه 2</button>
 
 <section id="nameScreen" class="screen">
 <div class="panel">
@@ -739,9 +740,9 @@ const chess=new EliminationChess();
 const OWNER_PIN_HASH="2621a10ff6e96693024827e951c8fd9652eb8e2990fa022462dad595dfe72d3d";
 let ownerUnlocked=false;
 function updateOwnerUI(){
- const ownerBtn=$("ownerBtn"),hintBtn=$("hintBtn");
- if(ownerUnlocked){ownerBtn.classList.add("hidden");hintBtn.classList.remove("hidden");}
- else{ownerBtn.classList.remove("hidden");hintBtn.classList.add("hidden");}
+ const ownerBtn=$("ownerBtn"),ownerBtn2=$("ownerBtn2"),hintBtn=$("hintBtn");
+ if(ownerUnlocked){ownerBtn.classList.add("hidden");ownerBtn2.classList.add("hidden");hintBtn.classList.remove("hidden");}
+ else{ownerBtn.classList.remove("hidden");ownerBtn2.classList.remove("hidden");hintBtn.classList.add("hidden");}
 }
 async function unlockOwner(){
  const pin=prompt("أدخل الرمز السري تحت صيانه");
@@ -753,6 +754,7 @@ async function unlockOwner(){
  else alert("الرمز غير صحيح");
 }
 $("ownerBtn").onclick=unlockOwner;
+$("ownerBtn2").onclick=unlockOwner;
 updateOwnerUI();
 const pieces={
 wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",
@@ -1361,34 +1363,4 @@ if(e.pointerId===pointerBottom)pointerBottom=null;
 canvas.addEventListener("pointerup",releasePointer);
 canvas.addEventListener("pointercancel",releasePointer);
 
-$("airRestartBtn").onclick=()=>startAir(airMode);
-$("airReturnBtn").onclick=()=>{
-airRunning=false;
-cancelAnimationFrame(airFrame);
-$("airResult").classList.add("hidden");
-showScreen("menus");
-showCategoryMenu();
-};
-
-/* تحديث حالة اللاعب عند مغادرة الصفحة */
-window.addEventListener("beforeunload",()=>{
-if(currentRoomCode&&roomRole){
-let p={};
-p[`players/${roomRole}/online`]=false;
-p[`players/${roomRole}/lastSeen`]=Date.now();
-fetch(`${FIREBASE_URL}/rooms/${currentRoomCode}.json`,{
-method:"PATCH",
-headers:{"Content-Type":"application/json"},
-body:JSON.stringify(p),
-keepalive:true
-});
-}
-});
-
-/* تشغيل البداية */
-renderBoard();
-if(playerName)showScreen("home");
-loadPlayerProfile();
-</script>
-</body>
-</html>
+$("airRestartBtn").
