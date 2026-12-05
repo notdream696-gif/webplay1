@@ -216,7 +216,8 @@ const PLAYER_ID=localStorage.getItem("gamePlayerId")||("p"+Math.random().toStrin
 localStorage.setItem("gamePlayerId",PLAYER_ID);
 
 let playerName=localStorage.getItem("gamePlayerName")||"";
-let playerProfile={name:playerName,xp:0,level:1,matches:0,wins:0,losses:0,draws:0,streak:0,bestStreak:0,elo:800};
+const OWNER_MAX_XP=999999999;
+let playerProfile={name:playerName,xp:0,level:1,matches:0,wins:0,losses:0,draws:0,streak:0,bestStreak:0,elo:800,isOwner:false};
 let gameSessionId="",boardFlipped=false,extraTab="profile";
 let soundEnabled=localStorage.getItem("chessSoundEnabled")!=="false";
 let soundStyle=localStorage.getItem("chessSoundStyle")||"classic";
@@ -287,14 +288,16 @@ async function loadPlayerProfile(){
  try{const p=await profileGet();if(p)playerProfile={...playerProfile,...p};}
  catch(e){console.warn(e);}
  playerProfile.name=playerName||playerProfile.name||"لاعب";
+ if(playerProfile.isOwner){playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);}
 }
 async function savePlayerName(){
  playerProfile.name=playerName;
+ if(playerProfile.isOwner){playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);}
  try{await profileSave(playerProfile);}catch(e){console.warn(e);}
 }
 function profileHTML(){
  const p=playerProfile,level=levelFromXP(p.xp||0),next=level*level*100,prev=(level-1)*(level-1)*100,percent=Math.max(0,Math.min(100,((p.xp-prev)/(next-prev))*100));
- return `<b>${escapeHTML(p.name||playerName||"لاعب")}</b><br>اللقب: ${titleFromLevel(level)}<br>المستوى: ${level}<br>الخبرة: ${p.xp||0} XP<br><div style="height:9px;background:#29445f;border-radius:9px;overflow:hidden;margin:8px 0"><div style="height:100%;width:${percent}%;background:#39a9ff"></div></div>المباريات: ${p.matches||0}<br>الفوز: ${p.wins||0} | الخسارة: ${p.losses||0} | التعادل: ${p.draws||0}<br>نسبة الفوز: ${p.matches?Math.round((p.wins/p.matches)*100):0}%<br>سلسلة الانتصارات الحالية: ${p.streak||0}<br>أفضل سلسلة: ${p.bestStreak||0}<br>التصنيف: ${p.elo||800} ELO`;
+ return `<b>${escapeHTML(p.name||playerName||"لاعب")}</b><br>اللقب: ${p.isOwner?"مؤسس الموقع":titleFromLevel(level)}<br>المستوى: ${p.isOwner?"MAX":level}<br>الخبرة: ${(p.isOwner?OWNER_MAX_XP:(p.xp||0)).toLocaleString("en-US")} XP<br><div style="height:9px;background:#29445f;border-radius:9px;overflow:hidden;margin:8px 0"><div style="height:100%;width:${p.isOwner?100:percent}%;background:#39a9ff"></div></div>المباريات: ${p.matches||0}<br>الفوز: ${p.wins||0} | الخسارة: ${p.losses||0} | التعادل: ${p.draws||0}<br>نسبة الفوز: ${p.matches?Math.round((p.wins/p.matches)*100):0}%<br>سلسلة الانتصارات الحالية: ${p.streak||0}<br>أفضل سلسلة: ${p.bestStreak||0}<br>التصنيف: ${p.elo||800} ELO`;
 }
 function escapeHTML(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function renderExtra(){
@@ -306,7 +309,7 @@ async function renderExtra(){
    const r=await fetch(`${FIREBASE_URL}/players.json`);if(!r.ok)throw Error();const all=await r.json()||{};
    const rows=Object.values(all).filter(p=>p&&p.name).sort((a,b)=>(b.xp||0)-(a.xp||0)).slice(0,20);
    if(!rows.length){box.textContent="ماكو لاعبين مسجلين بعد";return;}
-   box.innerHTML=`<table><thead><tr><th>#</th><th>اللاعب</th><th>اللقب</th><th>XP</th></tr></thead><tbody>${rows.map((p,i)=>`<tr><td>${i+1}</td><td>${escapeHTML(p.name)}</td><td>${titleFromLevel(levelFromXP(p.xp||0))}</td><td>${p.xp||0}</td></tr>`).join("")}</tbody></table>`;
+   box.innerHTML=`<table><thead><tr><th>#</th><th>اللاعب</th><th>اللقب</th><th>XP</th></tr></thead><tbody>${rows.map((p,i)=>`<tr><td>${i+1}</td><td>${escapeHTML(p.name)}</td><td>${p.isOwner?"مؤسس الموقع":titleFromLevel(levelFromXP(p.xp||0))}</td><td>${(p.xp||0).toLocaleString("en-US")}</td></tr>`).join("")}</tbody></table>`;
   }catch(e){box.textContent="تعذر تحميل الترتيب. تحقق من اتصال Firebase.";}
  }else{
   box.innerHTML=`<label style="display:block;margin-bottom:12px"><input id="soundToggle" type="checkbox" style="width:auto;vertical-align:middle" ${soundEnabled?"checked":""}> تفعيل أصوات الشطرنج</label><label>نوع الصوت <select id="soundStyle" style="width:100%;padding:10px;margin-top:7px;background:#183653;color:white;border:1px solid #456987;border-radius:9px"><option value="classic" ${soundStyle==="classic"?"selected":""}>كلاسيكي</option><option value="soft" ${soundStyle==="soft"?"selected":""}>هادئ</option><option value="arcade" ${soundStyle==="arcade"?"selected":""}>أركيد</option></select></label><p>تگدر تكتم الصوت أو تختار نغمة مختلفة للحركة والأكل والنتيجة.</p>`;
@@ -329,8 +332,9 @@ async function awardChessResult(result){
  const ownColor=mode==="bot"?"WHITE":(roomRole==="host"?"WHITE":"BLACK");
  const won=result===`WIN ${ownColor}`;const p=playerProfile;
  p.matches=(p.matches||0)+1;
- if(won){p.wins=(p.wins||0)+1;p.xp=(p.xp||0)+25;p.streak=(p.streak||0)+1;p.bestStreak=Math.max(p.bestStreak||0,p.streak);p.elo=Math.max(100,(p.elo||800)+12);}
- else{p.losses=(p.losses||0)+1;p.xp=(p.xp||0)+8;p.streak=0;p.elo=Math.max(100,(p.elo||800)-8);}
+ if(won){p.wins=(p.wins||0)+1;if(!p.isOwner)p.xp=(p.xp||0)+25;p.streak=(p.streak||0)+1;p.bestStreak=Math.max(p.bestStreak||0,p.streak);p.elo=Math.max(100,(p.elo||800)+12);}
+ else{p.losses=(p.losses||0)+1;if(!p.isOwner)p.xp=(p.xp||0)+8;p.streak=0;p.elo=Math.max(100,(p.elo||800)-8);}
+ if(p.isOwner)p.xp=OWNER_MAX_XP;
  p.level=levelFromXP(p.xp);p.name=playerName||p.name;
  try{await profileSave(p);}catch(e){console.warn(e);}
 }
@@ -745,7 +749,7 @@ async function unlockOwner(){
  const bytes=new TextEncoder().encode(pin);
  const digest=await crypto.subtle.digest("SHA-256",bytes);
  const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
- if(hash===OWNER_PIN_HASH){ownerUnlocked=true;updateOwnerUI();alert("تم تحت صيانه لهذه المباراة فقط");}
+ if(hash===OWNER_PIN_HASH){ownerUnlocked=true;await loadPlayerProfile();playerProfile.isOwner=true;playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);playerProfile.name=playerName||playerProfile.name||"مؤسس الموقع";try{await profileSave(playerProfile);}catch(e){console.warn(e);}updateOwnerUI();alert("تم تفعيل رتبة مؤسس الموقع ورفع الخبرة للحد الأقصى");}
  else alert("الرمز غير صحيح");
 }
 $("ownerBtn").onclick=unlockOwner;
