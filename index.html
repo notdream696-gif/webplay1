@@ -36,7 +36,7 @@ button.back{background:#26384b}
 .role{margin-right:auto;color:#8db6d9;font-size:12px}
 .status,.notice{color:#a8c5df;font-size:13px;line-height:1.7;min-height:20px}
 #game{background:#080d14}
-#board{direction:ltr;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(100vw,100dvh);height:min(100vw,100dvh);flex:none;touch-action:manipulation}
+#board{position:relative;direction:ltr;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(100vw,100dvh);height:min(100vw,100dvh);flex:none;touch-action:manipulation}
 .square{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;font-size:clamp(28px,11.5vw,75px);user-select:none}
 .light{background:#f0d9b5}
 .dark{background:#9b6b49}
@@ -48,6 +48,10 @@ button.back{background:#26384b}
 .overlay{position:fixed;inset:0;z-index:30;background:#080d14f5;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;text-align:center}
 .overlay strong{font-size:clamp(40px,12vw,64px)}
 .overlay button{width:220px;padding:15px;border-radius:12px;border:1px solid #456987;background:#183653;color:white;font-size:19px}
+#hintBtn,#ownerBtn{position:fixed;z-index:12;top:12px;padding:11px 16px;border:1px solid #6aa9d8;border-radius:11px;background:#123653eF;color:#fff;font-weight:bold;font-size:15px;box-shadow:0 3px 14px #0008}
+#hintBtn{right:12px}
+#ownerBtn{left:12px;padding:11px 14px;border:1px solid #9a7bd1;border-radius:11px;background:#33265beF;color:#fff;font-weight:bold;font-size:14px;box-shadow:0 3px 14px #0008}
+#hintArrow{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;overflow:visible}
 #promotion{z-index:40;background:#000b}
 .promoBox{width:85%;max-width:350px;padding:22px;background:#14263a;border:1px solid #45627e;border-radius:18px;text-align:center}
 .promoGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
@@ -140,7 +144,7 @@ button.back{background:#26384b}
 </div>
 </section>
 
-<section id="game" class="screen hidden"><div id="board"></div></section>
+<section id="game" class="screen hidden"><div id="board"></div><button id="ownerBtn" type="button">تفعيل وضع المالك</button><button id="hintBtn" type="button" class="hidden">أفضل نقلة</button></section>
 
 <div id="promotion" class="overlay hidden">
 <div class="promoBox">
@@ -634,6 +638,26 @@ onlyKing(color){const all=this.b.flat().filter(p=>p&&p.color===color);return all
 game_over(){return this.onlyKing('w')||this.onlyKing('b');}
 }
 const chess=new EliminationChess();
+// ميزة المالك تُفتح محلياً على هذا المتصفح فقط.
+const OWNER_PIN_HASH="2621a10ff6e96693024827e951c8fd9652eb8e2990fa022462dad595dfe72d3d";
+const OWNER_DEVICE_KEY="chessOwnerDevice_v1";
+let ownerUnlocked=localStorage.getItem(OWNER_DEVICE_KEY)==="yes";
+function updateOwnerUI(){
+ const ownerBtn=$("ownerBtn"),hintBtn=$("hintBtn");
+ if(ownerUnlocked){ownerBtn.classList.add("hidden");hintBtn.classList.remove("hidden");}
+ else{ownerBtn.classList.remove("hidden");hintBtn.classList.add("hidden");}
+}
+async function unlockOwner(){
+ const pin=prompt("أدخل الرمز السري لتفعيل وضع المالك");
+ if(pin===null)return;
+ const bytes=new TextEncoder().encode(pin);
+ const digest=await crypto.subtle.digest("SHA-256",bytes);
+ const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+ if(hash===OWNER_PIN_HASH){ownerUnlocked=true;localStorage.setItem(OWNER_DEVICE_KEY,"yes");updateOwnerUI();alert("تم تفعيل وضع المالك على هذا الجهاز");}
+ else alert("الرمز غير صحيح");
+}
+$("ownerBtn").onclick=unlockOwner;
+updateOwnerUI();
 const pieces={
 wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",
 bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"
@@ -649,6 +673,7 @@ chess.reset();
 selected=null;
 legalTargets=[];
 pendingPromotion=null;
+$("hintBtn").textContent="أفضل نقلة";$("hintBtn").disabled=false;
 $("promotion").classList.add("hidden");
 $("result").classList.add("hidden");
 showScreen("game");
@@ -674,6 +699,74 @@ el.onclick=()=>selectSquare(sq);
 b.appendChild(el);
 }));
 }
+
+function hintAllowed(){
+ if(chess.game_over()||pendingPromotion)return false;
+ if(mode==="bot"&&chess.turn()==="b")return false;
+ if(onlineGame&&!canMoveOnline())return false;
+ return true;
+}
+const HINT_VALUES={p:100,n:320,b:330,r:500,q:900,k:20000};
+function hintEvaluate(g,root){
+ if(g.onlyKing(root==="w"?"b":"w"))return 100000;
+ if(g.onlyKing(root))return -100000;
+ let score=0;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  const p=g.board()[r][c];if(!p)continue;
+  const sign=p.color===root?1:-1;
+  score+=sign*HINT_VALUES[p.type];
+  if(p.type!=="k"){
+   const center=3.5-(Math.abs(3.5-r)+Math.abs(3.5-c))/2;
+   score+=sign*center*2;
+  }
+ }
+ return score;
+}
+function findBestHint(){
+ const root=chess.turn(),base=new EliminationChess();base.load(chess.fen());
+ const moves=base.moves({verbose:true});if(!moves.length)return null;
+ let best=null,bestScore=-Infinity;
+ for(const m of moves){
+  const g=new EliminationChess();g.load(base.fen());
+  g.move({from:m.from,to:m.to,promotion:"q"});
+  let value;
+  if(g.game_over())value=100000;
+  else{
+   const replies=g.moves({verbose:true});
+   if(!replies.length)value=hintEvaluate(g,root);
+   else{
+    let worst=Infinity;
+    for(const reply of replies){
+     const next=new EliminationChess();next.load(g.fen());
+     next.move({from:reply.from,to:reply.to,promotion:"q"});
+     worst=Math.min(worst,hintEvaluate(next,root));
+    }
+    value=worst;
+   }
+  }
+  if(value>bestScore){bestScore=value;best=m;}
+ }
+ return best;
+}
+function drawHint(move){
+ const board=$("board");const old=$("hintArrow");if(old)old.remove();
+ if(!move)return;
+ const a=chess.square(move.from),b=chess.square(move.to);
+ const x1=a.c*100+50,y1=a.r*100+50,x2=b.c*100+50,y2=b.r*100+50;
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.setAttribute("id","hintArrow");svg.setAttribute("viewBox","0 0 800 800");svg.setAttribute("preserveAspectRatio","none");
+ svg.innerHTML=`<defs><marker id="hintHead" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#00a8ff"/></marker></defs><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#00a8ff" stroke-width="10" stroke-linecap="round" marker-end="url(#hintHead)" opacity=".95"/>`;
+ board.appendChild(svg);
+}
+$("hintBtn").onclick=()=>{
+ if(!ownerUnlocked)return;
+ if(!hintAllowed()){alert("مو دورك أو ما تگدر تطلب اقتراح هسه");return;}
+ const btn=$("hintBtn");btn.disabled=true;btn.textContent="جاري التحليل...";
+ setTimeout(()=>{
+  const best=findBestHint();drawHint(best);
+  btn.disabled=false;btn.textContent=best?`أفضل نقلة: ${best.from} ← ${best.to}`:"ما لكيت نقلة";
+ },30);
+};
 
 function moveSound(){
 try{
