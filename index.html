@@ -18,9 +18,8 @@ button{cursor:pointer}
 .panel{width:min(100%,430px);text-align:center}
 h1{font-size:29px;margin:0 0 24px}
 input{width:100%;padding:16px;border:1px solid #456987;border-radius:13px;background:#10243a;color:white;font-size:19px;text-align:center;outline:none}
-#nameError{min-height:22px;color:#ff9b9b;font-size:14px;line-height:1.6}
-#rankHud{position:fixed;z-index:34;left:8px;bottom:8px;max-width:calc(100vw - 16px);padding:7px 10px;border:1px solid #47749a;border-radius:10px;background:#0b1b2dee;color:#d7edff;font-size:12px;font-weight:bold;box-shadow:0 3px 12px #0008;pointer-events:none;direction:rtl}
 button.main{width:100%;padding:16px;margin:7px 0;border:1px solid #456987;border-radius:13px;background:#183653;color:white;font-size:19px;font-weight:bold}
+#rankHud{position:fixed;z-index:34;left:8px;bottom:8px;max-width:calc(100vw - 16px);padding:7px 10px;border:1px solid #47749a;border-radius:10px;background:#0b1b2dee;color:#d7edff;font-size:12px;font-weight:bold;box-shadow:0 3px 12px #0008;pointer-events:none;direction:rtl}
 button.back{background:#26384b}
 #startBtn{border:0;background:none;color:white;font-size:48px;font-weight:bold;padding:30px}
 #roomScreen{overflow-y:auto}
@@ -94,8 +93,7 @@ button.back{background:#26384b}
 <div class="panel">
 <h1>ادخل اسمك</h1>
 <p>اسمك راح يظهر للاعبين داخل الغرفة</p>
-<input id="nameInput" maxlength="16" placeholder="اكتب اسمك" autocomplete="nickname">
-<div id="nameError" role="alert"></div>
+<input id="nameInput" maxlength="16" placeholder="اكتب اسمك">
 <button class="main" id="nameContinue">دخول</button>
 </div>
 </section>
@@ -241,90 +239,13 @@ function showCategoryMenu(){
 ["modeMenu","xoModeMenu","airModeMenu"].forEach(id=>$(id).classList.add("hidden"));
 $("categoryMenu").classList.remove("hidden");
 }
-let nameSubmitting=false;
-function normalizePlayerName(value){
- return String(value||"").normalize("NFC").trim().replace(/\s+/g," ").toLocaleLowerCase("ar");
-}
-async function reservePlayerName(name){
- const normalized=normalizePlayerName(name);
- if(!normalized)throw Error("اكتب اسماً صالحاً");
- if(/[.#$\[\]\/]/.test(name))throw Error("الاسم يحتوي على رموز غير مسموحة");
- const playersResponse=await fetch(`${FIREBASE_URL}/players.json`);
- if(!playersResponse.ok)throw Error("تعذر التحقق من الأسماء. حاول مرة ثانية.");
- const players=await playersResponse.json()||{};
- for(const [id,profile] of Object.entries(players)){
-  if(id!==PLAYER_ID&&profile&&normalizePlayerName(profile.name)===normalized)
-   throw Error("هذا الاسم مستخدم بالفعل. اختار اسماً آخر.");
- }
- const url=`${FIREBASE_URL}/usernames/${encodeURIComponent(normalized)}.json`;
- const check=await fetch(url,{headers:{"X-Firebase-ETag":"true"}});
- if(!check.ok)throw Error("تعذر حجز الاسم. حاول مرة ثانية.");
- const current=await check.json();
- const etag=check.headers.get("ETag");
- if(current&&current.id!==PLAYER_ID)throw Error("هذا الاسم مستخدم بالفعل. اختار اسماً آخر.");
- if(!current){
-  if(!etag)throw Error("قاعدة البيانات ما دعمت حجز الاسم الآمن.");
-  const claim=await fetch(url,{
-   method:"PUT",
-   headers:{"Content-Type":"application/json","If-Match":etag},
-   body:JSON.stringify({id:PLAYER_ID,name:name,createdAt:Date.now()})
-  });
-  if(claim.status===412)throw Error("هذا الاسم انحجز للتو من لاعب آخر. اختار اسماً غيره.");
-  if(!claim.ok)throw Error("فشل حجز الاسم. حاول مرة ثانية.");
- }
-}
-async function claimFounderName(name){
- if(normalizePlayerName(name)!==normalizePlayerName("صادق"))return false;
- const url=`${FIREBASE_URL}/siteMeta/founder.json`;
- const check=await fetch(url,{headers:{"X-Firebase-ETag":"true"}});
- if(!check.ok)return false;
- const current=await check.json();
- if(current)return current.id===PLAYER_ID;
- const etag=check.headers.get("ETag");
- if(!etag)return false;
- const claim=await fetch(url,{
-  method:"PUT",
-  headers:{"Content-Type":"application/json","If-Match":etag},
-  body:JSON.stringify({id:PLAYER_ID,name:"صادق",claimedAt:Date.now()})
- });
- if(claim.ok)return true;
- if(claim.status===412){
-  const verify=await fetch(url);
-  const founder=verify.ok?await verify.json():null;
-  return founder?.id===PLAYER_ID;
- }
- return false;
-}
-$("nameContinue").onclick=async()=>{
- if(nameSubmitting)return;
- const v=$("nameInput").value.trim();
- if(!v){$("nameInput").focus();$("nameError").textContent="اكتب اسمك أولاً";return;}
- if(v.length>16){$("nameError").textContent="الاسم لازم يكون 16 حرف أو أقل";return;}
- nameSubmitting=true;
- $("nameContinue").disabled=true;
- $("nameContinue").textContent="جاري التسجيل...";
- $("nameError").textContent="";
- try{
-  await reservePlayerName(v);
-  playerName=v;
-  localStorage.setItem("gamePlayerName",v);
-  await loadPlayerProfile();
-  if(await claimFounderName(v)){
-   playerProfile.isOwner=true;
-   playerProfile.xp=OWNER_MAX_XP;
-   playerProfile.level=levelFromXP(OWNER_MAX_XP);
-  }
-  playerProfile.name=v;
-  await profileSave(playerProfile);
-  updateRankHud();
-  showScreen("home");
- }catch(e){
-  $("nameError").textContent=e.message||"تعذر التسجيل. تحقق من اتصالك وحاول مرة ثانية.";
- }finally{
-  nameSubmitting=false;
-  $("nameContinue").disabled=false;
-  $("nameContinue").textContent="دخول";
- }
+$("nameContinue").onclick=()=>{
+let v=$("nameInput").value.trim();
+if(!v){$("nameInput").focus();return;}
+playerName=v;
+localStorage.setItem("gamePlayerName",v);
+loadPlayerProfile().then(savePlayerName);
+showScreen("home");
 };
 $("nameInput").onkeydown=e=>{if(e.key==="Enter")$("nameContinue").click();};
 $("startBtn").onclick=()=>{showScreen("menus");showCategoryMenu();};
@@ -367,8 +288,7 @@ async function profileSave(data){
 function levelFromXP(xp){return Math.floor(Math.sqrt(Math.max(0,xp)/100))+1;}
 function titleFromLevel(level){return level>=20?"أستاذ":level>=15?"محترف":level>=10?"خبير":level>=7?"متقدم":level>=4?"متوسط":level>=2?"هاوي":"مبتدئ";}
 function updateRankHud(){
- const hud=$("rankHud");
- if(!hud||!playerName)return;
+ const hud=$("rankHud");if(!hud||!playerName)return;
  const xp=playerProfile.isOwner?OWNER_MAX_XP:(playerProfile.xp||0);
  const level=levelFromXP(xp);
  hud.textContent=`${playerProfile.isOwner?"مؤسس الموقع":titleFromLevel(level)} | ${xp.toLocaleString("en-US")} XP`;
@@ -385,6 +305,7 @@ async function savePlayerName(){
  playerProfile.name=playerName;
  if(playerProfile.isOwner){playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);}
  try{await profileSave(playerProfile);}catch(e){console.warn(e);}
+ updateRankHud();
 }
 function profileHTML(){
  const p=playerProfile,level=levelFromXP(p.xp||0),next=level*level*100,prev=(level-1)*(level-1)*100,percent=Math.max(0,Math.min(100,((p.xp-prev)/(next-prev))*100));
@@ -428,7 +349,6 @@ async function awardChessResult(result){
  if(p.isOwner)p.xp=OWNER_MAX_XP;
  p.level=levelFromXP(p.xp);p.name=playerName||p.name;
  try{await profileSave(p);}catch(e){console.warn(e);}
- updateRankHud();
 }
 
 
@@ -838,11 +758,14 @@ function updateOwnerUI(){
 async function unlockOwner(){
  const pin=prompt("أدخل الرمز السري تحت صيانه");
  if(pin===null)return;
- const bytes=new TextEncoder().encode(pin);
- const digest=await crypto.subtle.digest("SHA-256",bytes);
- const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
- if(hash===OWNER_PIN_HASH){ownerUnlocked=true;await loadPlayerProfile();playerProfile.isOwner=true;playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);playerProfile.name=playerName||playerProfile.name||"مؤسس الموقع";try{await profileSave(playerProfile);}catch(e){console.warn(e);}updateOwnerUI();updateRankHud();alert("تم تفعيل رتبة مؤسس الموقع ورفع الخبرة للحد الأقصى");}
- else alert("الرمز غير صحيح");
+ try{
+  if(!window.crypto?.subtle)throw Error("المتصفح ما يدعم التحقق الآمن. افتح الموقع بمتصفح Chrome محدث.");
+  const bytes=new TextEncoder().encode(pin);
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+  if(hash===OWNER_PIN_HASH){ownerUnlocked=true;await loadPlayerProfile();playerProfile.isOwner=true;playerProfile.xp=OWNER_MAX_XP;playerProfile.level=levelFromXP(OWNER_MAX_XP);playerProfile.name=playerName||playerProfile.name||"مؤسس الموقع";try{await profileSave(playerProfile);}catch(e){console.warn(e);}updateOwnerUI();updateRankHud();alert("تم تفعيل رتبة مؤسس الموقع ورفع الخبرة للحد الأقصى");}
+  else alert("الرمز غير صحيح");
+ }catch(e){alert(e.message||"صار خطأ أثناء التفعيل");}
 }
 $("ownerBtn").onclick=unlockOwner;
 $("ownerBtn2").onclick=unlockOwner;
@@ -1283,4 +1206,140 @@ ctx.stroke();
 
 function drawAir(){
 ctx.clearRect(0,0,airW,airH);
-c
+ctx.fillStyle="#102a43";
+ctx.fillRect(0,0,airW,airH);
+ctx.strokeStyle="#83b9e8";
+ctx.lineWidth=3;
+ctx.strokeRect(8,8,airW-16,airH-16);
+ctx.setLineDash([8,8]);
+ctx.beginPath();
+ctx.moveTo(10,airH/2);
+ctx.lineTo(airW-10,airH/2);
+ctx.stroke();
+ctx.setLineDash([]);
+ctx.beginPath();
+ctx.arc(airW/2,airH/2,48,0,Math.PI*2);
+ctx.stroke();
+ctx.strokeStyle="#80c9ff";
+ctx.lineWidth=4;
+ctx.strokeRect(airW*.28,0,airW*.44,14);
+ctx.strokeRect(airW*.28,airH-14,airW*.44,14);
+drawMallet(mallet1,"#ff6464");
+drawMallet(mallet2,"#45baff");
+ctx.beginPath();
+ctx.arc(puck.x,puck.y,puck.r,0,Math.PI*2);
+ctx.fillStyle="#f4f7ff";
+ctx.shadowColor="#8bcfff";
+ctx.shadowBlur=12;
+ctx.fill();
+ctx.shadowBlur=0;
+}
+
+function airLoop(now){
+if(!airRunning)return;
+let dt=Math.min((now-lastAirTime)/16.67,2);
+lastAirTime=now;
+updateAir(dt);
+drawAir();
+if(airRunning)airFrame=requestAnimationFrame(airLoop);
+}
+
+function hitMallet(m){
+let dx=puck.x-m.x;
+let dy=puck.y-m.y;
+let d=Math.hypot(dx,dy);
+let min=puck.r+m.r;
+if(d<min&&d>0){
+let nx=dx/d,ny=dy/d;
+puck.x=m.x+nx*(min+1);
+puck.y=m.y+ny*(min+1);
+let dot=puck.vx*nx+puck.vy*ny;
+if(dot<0){
+puck.vx-=2*dot*nx;
+puck.vy-=2*dot*ny;
+}
+puck.vx+=nx*.8;
+puck.vy+=ny*.8;
+}
+}
+
+function updateAir(dt){
+let minX=mallet1.r+10;
+let maxX=airW-mallet1.r-10;
+if(airMode==="bot"){
+let tx=puck.x;
+let ty=Math.max(airH*.1,Math.min(airH*.32,puck.y-airH*.12));
+mallet1.x+=(tx-mallet1.x)*Math.min(.075*dt,.18);
+mallet1.y+=(ty-mallet1.y)*Math.min(.06*dt,.15);
+}
+puck.x+=puck.vx*dt;
+puck.y+=puck.vy*dt;
+if(puck.x-puck.r<10){
+puck.x=10+puck.r;
+puck.vx=Math.abs(puck.vx);
+}
+if(puck.x+puck.r>airW-10){
+puck.x=airW-10-puck.r;
+puck.vx=-Math.abs(puck.vx);
+}
+hitMallet(mallet1);
+hitMallet(mallet2);
+let gl=airW*.28;
+let gr=airW*.72;
+if(puck.y-puck.r<=0){
+if(puck.x>gl&&puck.x<gr){
+airScore2++;
+updateAirScore();
+if(airScore2>=5){endAir(2);return;}
+resetPuck(1);
+}else{
+puck.y=puck.r+10;
+puck.vy=Math.abs(puck.vy);
+}
+}
+if(puck.y+puck.r>=airH){
+if(puck.x>gl&&puck.x<gr){
+airScore1++;
+updateAirScore();
+if(airScore1>=5){endAir(1);return;}
+resetPuck(-1);
+}else{
+puck.y=airH-puck.r-10;
+puck.vy=-Math.abs(puck.vy);
+}
+}
+mallet1.x=Math.max(minX,Math.min(maxX,mallet1.x));
+mallet2.x=Math.max(minX,Math.min(maxX,mallet2.x));
+mallet1.y=Math.max(mallet1.r+5,Math.min(airH/2-mallet1.r-5,mallet1.y));
+mallet2.y=Math.max(airH/2+mallet2.r+5,Math.min(airH-mallet2.r-5,mallet2.y));
+puck.vx*=Math.pow(.999,dt);
+puck.vy*=Math.pow(.999,dt);
+let s=Math.hypot(puck.vx,puck.vy);
+if(s>11){
+puck.vx=puck.vx/s*11;
+puck.vy=puck.vy/s*11;
+}
+}
+
+function updateAirScore(){
+$("airScoreOne").textContent=airScore1;
+$("airScoreTwo").textContent=airScore2;
+}
+
+function endAir(w){
+airRunning=false;
+cancelAnimationFrame(airFrame);
+$("airResultText").textContent=w===1
+?(airMode==="bot"?"الروبوت فاز":"فاز اللاعب 1")
+:(airMode==="bot"?"أنت فزت":"فاز اللاعب 2");
+$("airResult").classList.remove("hidden");
+}
+
+function pointerPos(e){
+let r=canvas.getBoundingClientRect();
+return{x:e.clientX-r.left,y:e.clientY-r.top};
+}
+function moveMallet(m,p,top){
+m.x=Math.max(m.r+10,Math.min(airW-m.r-10,p.x));
+m.y=top
+?Math.max(m.r+5,Math.min(airH/2-m.r-5,p.y)
